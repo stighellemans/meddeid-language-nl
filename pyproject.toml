@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "meddeid-language-nl"
-version = "0.2.4"
+version = "0.2.5"
 description = "Dutch nl-BE and nl-NL locale profiles for MedDeID"
 readme = "README.md"
 requires-python = ">=3.10"
