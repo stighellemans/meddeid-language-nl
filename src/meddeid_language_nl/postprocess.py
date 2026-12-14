@@ -2399,10 +2399,18 @@ def _split_date_and_id(left: dict, right: dict, text: str) -> tuple[dict, dict] 
     ):
         return None
     match = _DATE_BEFORE_ID.match(text, left["begin"], right["end"])
-    if not match or not match.start("year") <= right["begin"] <= left["end"] <= right["end"]:
+    if not match or right["begin"] < match.start("year") or left["end"] > right["end"]:
         return None
     date_end, id_begin = match.end("year"), match.end()
     if left["end"] < date_end:
+        return None
+    # A model may find just the suffix of a digit-led code after a full date.
+    if right["begin"] > left["end"] and not (
+        left["end"] == date_end
+        and right["begin"] > id_begin
+        and text[id_begin].isdigit()
+        and text[right["begin"]].isalnum()
+    ):
         return None
     # Never shorten an explicitly supplied identifier or move across another word.
     if right.get("origin") == KNOWN_VALUE_ORIGIN and right["begin"] < id_begin:
@@ -2434,10 +2442,9 @@ def _resolve_overlaps(spans: list[dict], text: str) -> list[dict]:
     """Make sorted detections disjoint without discarding any uncovered tails."""
     for i in range(1, len(spans)):
         left, right = spans[i - 1], spans[i]
-        if right["begin"] <= left["end"]:
-            split = _split_date_and_id(left, right, text)
-            if split:
-                spans[i - 1], spans[i] = split
+        split = _split_date_and_id(left, right, text)
+        if split:
+            spans[i - 1], spans[i] = split
 
     resolved: list[dict] = []
     for current in sorted(spans, key=span_sort_key):
