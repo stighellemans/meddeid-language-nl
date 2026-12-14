@@ -1564,8 +1564,7 @@ def render_birthdate_age(
     )
     if parts is None:
         return None
-    rendered = ", ".join(AGE_PART_TEXT[unit](value) for value, unit in parts)
-    return f"{rendered} oud"
+    return ", ".join(AGE_PART_TEXT[unit](value) for value, unit in parts)
 
 
 def age_band_parts(
