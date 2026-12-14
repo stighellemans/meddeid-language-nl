@@ -3,6 +3,11 @@
 All notable user-visible changes are recorded here. This project follows
 semantic versioning while pre-1.0 versions may still refine public contracts.
 
+## [0.2.5] - 2026-12-14
+
+- Resolve overlapping detections before rendering, including repeated caregiver names and identifiers following numeric dates.
+- Keep the returned category consistent when a degree sign marks a birth date.
+
 ## [0.2.4] - 2026-11-21
 
 - Render event dates and clinical ages independently with the selected language profile.

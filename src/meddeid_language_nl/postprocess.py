@@ -14,7 +14,7 @@ The pipeline in ``post_process_spans`` is intentionally phase-based:
 4. Extend spans using label-specific regular expressions.
 5. Extend dates with leading weekdays while preventing overlaps.
 6. Relabel degree-prefixed dates as birthdates.
-7. Remove exact duplicates that may arise during extension.
+7. Resolve duplicate and overlapping detections before rendering.
 
 The code is written around simple span dictionaries with at least these fields:
 ``label``, ``begin``, ``end``, and ``text``.
@@ -22,6 +22,7 @@ The code is written around simple span dictionaries with at least these fields:
 
 import logging
 import re
+from datetime import date
 
 logger = logging.getLogger(__name__)
 
@@ -1359,6 +1360,8 @@ def relabel_date_if_degree_prefix(spans: list[dict], doc_text: str) -> list[dict
                 before = snapshot_span(s)
                 s2 = dict(s)
                 s2["label"] = "Age_Birthdate"
+                if "category" in s2:
+                    s2["category"] = "Age_Birthdate"
                 log_span_change(
                     "relabel_date_if_degree_prefix",
                     before,
@@ -2328,9 +2331,8 @@ def auto_add_known_values(spans, text, known_values):
     a patient RRN, a caregiver RIZIV number, a phone number, an email, or any
     name the caller already knows). Each value is located in ``text`` tolerant
     of separator/formatting differences and added as a span carrying the given
-    label plus ``origin="known_value"`` provenance. Regions already covered by
-    an existing span at the same ``(begin, end)`` are not duplicated; downstream
-    ``deduplicate_spans`` resolves any remaining overlaps.
+    label plus ``origin="known_value"`` provenance. The final overlap pass
+    reconciles conflicting labels and partial matches.
 
     This function is deliberately mechanical: it trusts the supplied ``label``
     and does not validate it against the taxonomy. Label validity is enforced at
@@ -2339,7 +2341,10 @@ def auto_add_known_values(spans, text, known_values):
     """
     if not known_values:
         return spans
-    covered = {(int(s["begin"]), int(s["end"])) for s in spans}
+    covered = {
+        (int(s["begin"]), int(s["end"]), s["label"]): i
+        for i, s in enumerate(spans)
+    }
     out = list(spans)
     for entry in known_values:
         if not isinstance(entry, dict):
@@ -2359,9 +2364,14 @@ def auto_add_known_values(spans, text, known_values):
             matches = [(m.start(), m.end()) for m in regex.finditer(text)]
         category, _, subtype = label.partition(":")
         for begin, end in matches:
-            if (begin, end) in covered:
+            key = (begin, end, label)
+            if key in covered:
+                # The model can also have found the exact asserted ID. Its
+                # boundary is just as authoritative as a newly injected one.
+                index = covered[key]
+                out[index] = dict(out[index], origin=KNOWN_VALUE_ORIGIN)
                 continue
-            covered.add((begin, end))
+            covered[key] = len(out)
             span = {
                 "begin": begin,
                 "end": end,
@@ -2375,6 +2385,77 @@ def auto_add_known_values(spans, text, known_values):
             out.append(span)
     out.sort(key=lambda s: (s["begin"], s["end"]))
     return out
+
+
+_DATE_BEFORE_ID = re.compile(
+    r"(?P<day>\d{1,2})(?P<sep>[./-])(?P<month>\d{1,2})(?P=sep)(?P<year>\d{4})\s+(?=\w)"
+)
+
+
+def _split_date_and_id(left: dict, right: dict, text: str) -> tuple[dict, dict] | None:
+    """Recover a full date and the next identifier when their boundary drifted."""
+    if left["label"] not in {"Date", "Age_Birthdate"} or not right["label"].startswith(
+        "ID:"
+    ):
+        return None
+    match = _DATE_BEFORE_ID.match(text, left["begin"], right["end"])
+    if not match or not match.start("year") <= right["begin"] <= left["end"] <= right["end"]:
+        return None
+    date_end, id_begin = match.end("year"), match.end()
+    if left["end"] < date_end:
+        return None
+    # Never shorten an explicitly supplied identifier or move across another word.
+    if right.get("origin") == KNOWN_VALUE_ORIGIN and right["begin"] < id_begin:
+        return None
+    if right["begin"] > id_begin and not text[id_begin:right["begin"]].isalnum():
+        return None
+    try:
+        date(int(match["year"]), int(match["month"]), int(match["day"]))
+    except ValueError:
+        return None
+    return (
+        dict(left, end=date_end, text=text[left["begin"]:date_end]),
+        dict(right, begin=id_begin, text=text[id_begin:right["end"]]),
+    )
+
+
+def _overlap_priority(span: dict) -> tuple:
+    # Never relabel an ID or a name as a date or organization that may be kept.
+    category = span["label"].partition(":")[0]
+    return (
+        category == "ID",
+        category not in {"Date", "Organization"},
+        span.get("origin") == KNOWN_VALUE_ORIGIN,
+        span["end"] - span["begin"],
+    )
+
+
+def _resolve_overlaps(spans: list[dict], text: str) -> list[dict]:
+    """Make sorted detections disjoint without discarding any uncovered tails."""
+    for i in range(1, len(spans)):
+        left, right = spans[i - 1], spans[i]
+        if right["begin"] <= left["end"]:
+            split = _split_date_and_id(left, right, text)
+            if split:
+                spans[i - 1], spans[i] = split
+
+    resolved: list[dict] = []
+    for current in sorted(spans, key=span_sort_key):
+        if not resolved or resolved[-1]["end"] <= current["begin"]:
+            resolved.append(current)
+            continue
+        previous = resolved[-1]
+        # If there is no reliable boundary, mask the union once. This also
+        # handles nested detections and transitive chains of overlaps.
+        winner = max(previous, current, key=_overlap_priority)
+        begin, end = previous["begin"], max(previous["end"], current["end"])
+        if (begin, end) != (winner["begin"], winner["end"]):
+            winner = dict(winner, begin=begin, end=end, text=text[begin:end])
+            # A synthesized union has no model score or exact known-value match.
+            winner.pop("score", None)
+            winner.pop("origin", None)
+        resolved[-1] = winner
+    return resolved
 
 
 def post_process_spans(
@@ -2474,4 +2555,4 @@ def post_process_spans(
     # 6) Date → Age_Birthdate when preceded by °/º
     new_spans = relabel_date_if_degree_prefix(new_spans, text)
 
-    return deduplicate_spans(new_spans)
+    return _resolve_overlaps(deduplicate_spans(new_spans), text)
