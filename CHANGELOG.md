@@ -3,6 +3,10 @@
 All notable user-visible changes are recorded here. This project follows
 semantic versioning while pre-1.0 versions may still refine public contracts.
 
+## [0.2.6] - 2026-12-14
+
+- Use the same Dutch age format for a birth date and a written age. For example, both now render as `[47 jaar]` when the birth date corresponds to 47 years at the document date.
+
 ## [0.2.5] - 2026-12-14
 
 - Resolve overlapping detections before rendering, including repeated caregiver names and identifiers following numeric dates.

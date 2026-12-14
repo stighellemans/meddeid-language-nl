@@ -132,19 +132,19 @@ def test_two_digit_year_can_use_document_creation_date_for_century() -> None:
             date_shift_days=1,
             document_creation_date="15/01/2040 12:00:00",
         )
-        == bracketed("4 jaar oud")
+        == bracketed("4 jaar")
     )
 
 
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("14/05/2013", "13 jaar oud"),
-        ("14/09/2022", "3 jaar, 8 maanden oud"),
-        ("14/04/2025", "13 maanden oud"),
-        ("28/02/2026", "10 weken, 5 dagen oud"),
-        ("16/03/2026", "8 weken, 3 dagen oud"),
-        ("07/05/2026", "7 dagen oud"),
+        ("14/05/2013", "13 jaar"),
+        ("14/09/2022", "3 jaar, 8 maanden"),
+        ("14/04/2025", "13 maanden"),
+        ("28/02/2026", "10 weken, 5 dagen"),
+        ("16/03/2026", "8 weken, 3 dagen"),
+        ("07/05/2026", "7 dagen"),
     ],
 )
 def test_birthdates_reduce_to_age_granularity_when_document_date_is_available(
@@ -170,7 +170,7 @@ def test_apostrophe_short_year_birthdate_reduces_to_age() -> None:
             date_shift_days=137,
             document_creation_date="15/01/2025",
         )
-        == bracketed("12 jaar oud")
+        == bracketed("12 jaar")
     )
 
 
@@ -212,17 +212,17 @@ def test_approximate_age_prefix_is_preserved_when_granularity_changes() -> None:
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("17/04/2026", "27 dagen oud"),
-        ("16/04/2026", "28 dagen oud"),
-        ("15/03/2026", "8 weken, 4 dagen oud"),
-        ("14/03/2026", "8 weken, 5 dagen oud"),
-        ("14/02/2026", "12 weken, 5 dagen oud"),
-        ("13/02/2026", "12 weken, 6 dagen oud"),
-        ("14/11/2025", "6 maanden oud"),
-        ("14/05/2024", "2 jaar oud"),
-        ("15/05/2014", "11 jaar, 11 maanden oud"),
-        ("15/05/2013", "12 jaar oud"),
-        ("14/05/2013", "13 jaar oud"),
+        ("17/04/2026", "27 dagen"),
+        ("16/04/2026", "28 dagen"),
+        ("15/03/2026", "8 weken, 4 dagen"),
+        ("14/03/2026", "8 weken, 5 dagen"),
+        ("14/02/2026", "12 weken, 5 dagen"),
+        ("13/02/2026", "12 weken, 6 dagen"),
+        ("14/11/2025", "6 maanden"),
+        ("14/05/2024", "2 jaar"),
+        ("15/05/2014", "11 jaar, 11 maanden"),
+        ("15/05/2013", "12 jaar"),
+        ("14/05/2013", "13 jaar"),
     ],
 )
 def test_birthdate_age_granularity_boundaries(
@@ -248,7 +248,7 @@ def test_birthdate_age_uses_shifted_document_date_to_preserve_age() -> None:
             date_shift_days=17,
             document_creation_date="14/05/2026 12:00:00",
         )
-        == bracketed("13 jaar oud")
+        == bracketed("13 jaar")
     )
 
 
@@ -397,22 +397,24 @@ def test_age_on_a_band_edge_keeps_the_granularity_the_source_used() -> None:
     ) == bracketed("3 maanden")
 
 
-def test_age_expression_matches_the_equivalent_birthdate() -> None:
-    """The same real age reads the same from an age or from a birthdate."""
-    from_age = pseudonymize_date_text(
-        "18 weken",
-        label="Age_Birthdate",
-        date_shift_days=0,
-        document_creation_date="14/05/2026 12:00:00",
-    )
-    from_birthdate = pseudonymize_date_text(
-        "08/01/2026",
-        label="Age_Birthdate",
-        date_shift_days=0,
-        document_creation_date="14/05/2026 12:00:00",
-    )
-    assert from_age == bracketed("4 maanden")
-    assert from_birthdate == bracketed("4 maanden oud")
+@pytest.mark.parametrize(
+    ("written_age", "birthdate", "expected"),
+    [
+        ("18 weken", "08/01/2026", "4 maanden"),
+        ("47 jaar", "14/05/1979", "47 jaar"),
+        ("47 jaar", "15/05/1978", "47 jaar"),
+    ],
+)
+def test_age_expression_matches_the_equivalent_birthdate(
+    written_age: str, birthdate: str, expected: str
+) -> None:
+    for source in (written_age, birthdate):
+        assert pseudonymize_date_text(
+            source,
+            label="Age_Birthdate",
+            date_shift_days=0,
+            document_creation_date="14/05/2026 12:00:00",
+        ) == bracketed(expected)
 
 
 @pytest.mark.parametrize(
