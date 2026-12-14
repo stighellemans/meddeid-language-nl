@@ -25,6 +25,13 @@ spans = profile.post_process_spans(raw_spans, text, metadata)
 run_manifest["language_profile"] = profile.manifest()
 ```
 
+The Dutch profile returns sorted, disjoint spans against the original text.
+Overlapping name fragments form one span. When a full numeric date and the
+following identifier share a boundary, the profile separates them at the
+whitespace. Ambiguous overlaps are masked as a single span, with identifiers
+taking precedence over dates and organizations. The CPU renderer still
+rejects overlapping annotations supplied directly by callers.
+
 The profile manifest records the profile contract together with the SHA-256
 digest and value count of each lookup file. Generation, training, inference,
 and evaluation runs can therefore identify the exact locale resources used.
