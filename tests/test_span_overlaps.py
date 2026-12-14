@@ -73,6 +73,27 @@ def test_numeric_date_and_identifier_have_distinct_boundaries(gap, boundary):
     )
 
 
+@pytest.mark.parametrize("suffix", ["B1234", "1234"])
+@pytest.mark.parametrize("gap", ["\n", "\r\n  ", " "])
+def test_restore_prefix_when_only_the_id_suffix_was_detected(suffix, gap):
+    text = f"Biopsie 17/04/2025{gap}25B1234"
+    raw = [detection(text, "Date", "17/04/2025"), detection(text, "ID:Patient", suffix)]
+    spans = post_process_spans(raw, text)
+    assert [s["text"] for s in spans] == ["17/04/2025", "25B1234"]
+    assert apply_spans(text, spans) == f"Biopsie [Date]{gap}[ID:Patient]"
+    assert apply_spans(text, spans, **KEEP_DATES) == (
+        f"Biopsie 17/04/2025{gap}[ID:Patient]"
+    )
+
+
+@pytest.mark.parametrize("between", ["met code ", "25 ", "25: ", "dossier"])
+def test_do_not_extend_an_id_across_words_or_labels(between):
+    text = f"17/04/2025 {between}1234"
+    raw = [detection(text, "Date", "17/04/2025"), detection(text, "ID:Patient", "1234")]
+    spans = post_process_spans(raw, text)
+    assert apply_spans(text, spans, **KEEP_DATES) == f"17/04/2025 {between}[ID:Patient]"
+
+
 @pytest.mark.parametrize("value", ["31/02/2025\n25B1234", "17/04/2025B1234"])
 def test_ambiguous_boundary_does_not_expose_any_part_of_an_id(value):
     raw = [
